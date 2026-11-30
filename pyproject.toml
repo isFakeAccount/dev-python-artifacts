@@ -1,5 +1,5 @@
 [project]
-name = "windows-python-builds"
+name = "dev-python-artifacts"
 version = "0.1.0"
 description = "Project to download Python Windows dev libraries using Github Actions."
 readme = "README.md"

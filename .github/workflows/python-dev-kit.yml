@@ -1,4 +1,4 @@
-name: Windows Python Development Kit
+name: Python Development Kit
 
 on:
   schedule:
@@ -8,19 +8,32 @@ on:
 
 jobs:
   package-python-dev:
-    runs-on: ${{ 'windows-latest' }}
+    name: Package Python (${{ matrix.os_name }})
+    runs-on: ${{ matrix.os }}
+
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            os_name: Windows
+            artifact: python-windows
+
+          - os: macos-latest
+            os_name: macOS
+            artifact: python-macos
+
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
 
       - name: Install uv
-        uses: astral-sh/setup-uv@v10.0.1
+        uses: astral-sh/setup-uv@v10.4.0
 
       - name: Set up Python
         uses: actions/setup-python@v7
 
       - name: Download all Python versions using uv
-        shell: pwsh
         run: |
           python -V
           python .github/scripts/uv_download.py
@@ -28,9 +41,9 @@ jobs:
       - name: Run packaging script
         run: python .github/scripts/package_python.py
 
-      - name: Upload sdk artifacts
+      - name: Upload SDK artifacts
         uses: actions/upload-artifact@v7
         with:
-          name: python-windows
+          name: ${{ matrix.artifact }}
           path: dist/
           overwrite: true

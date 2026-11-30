@@ -9,7 +9,7 @@ on:
         default: "Includes the latest build artifacts."
 
   workflow_run:
-    workflows: ["Windows Python Development Kit"]
+    workflows: ["Python Development Kit"]
     types:
       - completed
 
@@ -23,7 +23,7 @@ jobs:
       - name: Download all build artifacts
         uses: dawidd6/action-download-artifact@v23
         with:
-          workflow: "windows-python-dev-kit.yml"
+          workflow: "python-dev-kit.yml"
           path: dist/
 
       - name: Generate ISO8601 tag (git-safe)
