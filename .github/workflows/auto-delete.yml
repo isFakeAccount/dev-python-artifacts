@@ -1,0 +1,33 @@
+name: Auto Delete Old Releases
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      keep_count:
+        description: 'Number of most recent releases to keep'
+        required: false
+        default: '5'
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  cleanup:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Delete old releases
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          KEEP: ${{ inputs.keep_count || '5' }}
+          REPO: ${{ github.repository }}
+        run: |
+          if ! [[ "$KEEP" =~ ^[0-9]+$ ]]; then
+            echo "Error: keep_count must be a non-negative integer."
+            exit 1
+          fi
+
+          gh release list --repo "$REPO" --limit 100 --json tagName --jq ".[${KEEP}:] | .[].tagName" | \
+          xargs -r -n 1 gh release delete --repo "$REPO" --yes --cleanup-tag
