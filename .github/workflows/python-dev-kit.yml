@@ -40,10 +40,11 @@ jobs:
       - name: Download all Python versions using uv
         run: |
           python -V
-          python .github/scripts/uv_download.py
+          uv sync
+          uv run python .github/scripts/uv_download.py
 
       - name: Run packaging script
-        run: python .github/scripts/package_python.py
+        run: uv run python .github/scripts/package_python.py
 
       - name: Upload SDK artifacts
         uses: actions/upload-artifact@v7

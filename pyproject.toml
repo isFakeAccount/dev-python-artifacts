@@ -4,7 +4,9 @@ version = "0.1.0"
 description = "Project to download Python Windows dev libraries using Github Actions."
 readme = "README.md"
 requires-python = ">=3.13"
-dependencies = []
+dependencies = [
+    "packaging>=26.4",
+]
 
 [tool.ruff]
 line-length = 160
