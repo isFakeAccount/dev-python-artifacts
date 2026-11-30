@@ -23,6 +23,10 @@ jobs:
             os_name: macOS
             artifact: python-macos
 
+          - os: ubuntu-latest
+            os_name: Linux
+            artifact: python-linux
+
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
