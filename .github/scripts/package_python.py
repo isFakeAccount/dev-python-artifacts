@@ -33,7 +33,10 @@ def log(msg: str) -> None:
 
 def package(install: Path, out: Path) -> bool:
     """Copy one install's development files to out/<install name>/."""
-    target_os = install.name.split("-")[2]  # cpython-<version>-<os>-<arch>-<libc>
+    # uv names install dirs cpython-<version>-<os>-<arch>-<libc>; "+freethreaded"
+    # is glued onto <version>, so the OS is always the third dash-separated field.
+    fields = install.name.split("-")
+    target_os = fields[2] if len(fields) > 2 else ""
     rules = PLATFORMS.get(target_os)
     if rules is None:
         log(f"[SKIP] {install.name}: no rules for {target_os!r}")

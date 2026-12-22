@@ -8,24 +8,8 @@ on:
 
 jobs:
   package-python-dev:
-    name: Package Python (${{ matrix.os_name }})
-    runs-on: ${{ matrix.os }}
-
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: windows-latest
-            os_name: Windows
-            artifact: python-windows
-
-          - os: macos-latest
-            os_name: macOS
-            artifact: python-macos
-
-          - os: ubuntu-latest
-            os_name: Linux
-            artifact: python-linux
+    name: Package Python
+    runs-on: ubuntu-latest
 
     steps:
       - name: Checkout repository
@@ -49,6 +33,6 @@ jobs:
       - name: Upload SDK artifacts
         uses: actions/upload-artifact@v7
         with:
-          name: ${{ matrix.artifact }}
+          name: python-dev-kit
           path: dist/
           overwrite: true

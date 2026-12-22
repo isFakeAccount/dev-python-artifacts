@@ -5,21 +5,79 @@ from __future__ import annotations
 
 import json
 import subprocess
-from collections.abc import Iterable
+from dataclasses import dataclass
+from typing import Any
 from urllib.request import urlopen
 
 from packaging.version import Version
 
 
-def list_available_versions() -> list[str]:
+@dataclass(frozen=True, slots=True)
+class PythonBuild:
+    """A single CPython download, as described by `uv python list --output-format json`."""
+
+    key: str
+    version: Version
+    os: str
+    arch: str
+    libc: str
+    variant: str
+    url: str
+
+    @property
+    def minor_version(self) -> str:
+        return f"{self.version.release[0]}.{self.version.release[1]}"
+
+    @classmethod
+    def from_entry(cls, entry: dict[str, Any]) -> PythonBuild | None:
+        """Build a PythonBuild from a `uv python list` JSON entry, or None when unusable."""
+
+        if entry.get("implementation") != "cpython":
+            return None
+
+        try:
+            version = Version(entry["version"])
+        except ValueError:
+            return None
+
+        if len(version.release) < 3:
+            return None
+
+        return cls(
+            key=entry["key"],
+            version=version,
+            os=entry["os"],
+            arch=entry["arch"],
+            libc=entry["libc"],
+            variant=entry["variant"],
+            url=entry["url"],
+        )
+
+
+def fetch_available_builds() -> dict[str, PythonBuild]:
+    """Fetch every CPython build uv can download, across all platforms and architectures, keyed by build key."""
+
     result = subprocess.run(
-        ["uv", "python", "list", "--all-arches"],
+        ["uv", "python", "list", "--all-arches", "--all-platforms", "--output-format", "json"],
         capture_output=True,
         text=True,
         check=True,
     )
 
-    return list(dict.fromkeys(line.split()[0] for line in result.stdout.splitlines() if line.startswith("cpython-")))
+    builds: dict[str, PythonBuild] = {}
+    for entry in json.loads(result.stdout):
+        build = PythonBuild.from_entry(entry)
+        if build is None:
+            continue
+
+        # Duplicates caused by architecture variants (x86_64_v2, ...) are silently
+        # dropped; headers will be the same across the x86_64 versions.
+        if build.arch.startswith("x86_64_v"):
+            continue
+
+        builds[build.key] = build
+
+    return builds
 
 
 def get_python_versions_with_eol() -> set[str]:
@@ -29,92 +87,40 @@ def get_python_versions_with_eol() -> set[str]:
     return {release["name"] for release in eol_data["result"]["releases"] if release["isMaintained"]}
 
 
-def parse_build(build: str) -> tuple[str, str, Version] | None:
-    """Return (minor_version, target, version) for a CPython build."""
-
-    if not build.startswith("cpython-"):
-        return None
-
-    name = build.removeprefix("cpython-")
-    version_string, separator, target = name.partition("-")
-
-    if not separator:
-        return None
-
-    version_part = version_string.split("+", maxsplit=1)[0]
-
-    try:
-        version = Version(version_part)
-    except ValueError:
-        return None
-
-    if len(version.release) < 3:
-        return None
-
-    minor_version = f"{version.release[0]}.{version.release[1]}"
-
-    return minor_version, target, version
-
-
-def get_build_variant(build: str) -> str:
-    """Extract the local build variant, such as freethreaded."""
-
-    version_string = build.removeprefix("cpython-").split("-", maxsplit=1)[0]
-    _, separator, variant = version_string.partition("+")
-
-    return variant if separator else ""
-
-
-def normalize_target(target: str) -> str:
-    """Treat x86_64 microarchitecture variants as one SDK target."""
-
-    for suffix in ("_v2", "_v3", "_v4"):
-        target = target.replace(f"x86_64{suffix}", "x86_64")
-
-    return target
-
-
 def select_latest_builds(
-    builds: Iterable[str],
+    builds: dict[str, PythonBuild],
     supported_minor_versions: set[str],
-) -> list[str]:
-    latest: dict[tuple[str, str, str], tuple[Version, str]] = {}
+) -> list[PythonBuild]:
+    # Group by (minor, variant, os, arch, libc) so the same platform slot across
+    # different OSes (e.g. windows vs macos x86_64) never collides.
+    latest: dict[tuple[str, str, str, str, str], PythonBuild] = {}
 
-    for build in builds:
-        parsed = parse_build(build)
-        if parsed is None:
+    for build in builds.values():
+        if build.minor_version not in supported_minor_versions:
             continue
 
-        minor_version, target, version = parsed
-
-        if minor_version not in supported_minor_versions:
-            continue
-
-        variant = get_build_variant(build)
-        normalized_target = normalize_target(target)
-
-        key = (minor_version, variant, normalized_target)
+        key = (build.minor_version, build.variant, build.os, build.arch, build.libc)
 
         current = latest.get(key)
 
-        if current is None or version > current[0]:
-            latest[key] = (version, build)
+        if current is None or build.version > current.version:
+            latest[key] = build
 
-    return sorted(build for _, build in latest.values())
+    return sorted(latest.values(), key=lambda build: build.key)
 
 
-def install_python_versions(python_versions: list[str]) -> None:
-    if not python_versions:
+def install_python_builds(builds: list[PythonBuild]) -> None:
+    if not builds:
         raise RuntimeError("No supported CPython builds were found.")
 
     subprocess.run(
-        ["uv", "python", "install", "--no-bin", *python_versions],
+        ["uv", "python", "install", "--no-bin", *(build.key for build in builds)],
         check=True,
     )
 
 
 def main() -> None:
-    available_builds = list_available_versions()
+    available_builds = fetch_available_builds()
     supported_minor_versions = get_python_versions_with_eol()
 
     selected_builds = select_latest_builds(
@@ -124,9 +130,9 @@ def main() -> None:
 
     print(f"Selected {len(selected_builds)} CPython builds:")
     for build in selected_builds:
-        print(f"  {build}")
+        print(f"  {build.key}")
 
-    install_python_versions(selected_builds)
+    install_python_builds(selected_builds)
 
 
 if __name__ == "__main__":

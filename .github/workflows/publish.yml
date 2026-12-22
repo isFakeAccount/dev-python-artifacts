@@ -24,6 +24,7 @@ jobs:
         uses: dawidd6/action-download-artifact@v23
         with:
           workflow: "python-dev-kit.yml"
+          name: "python-dev-kit"
           path: dist/
 
       - name: Generate ISO8601 tag (git-safe)
@@ -33,7 +34,7 @@ jobs:
 
       - name: Compress all directories
         run: |
-          cd dist/python-windows
+          cd dist
           for dir in */; do n=$(basename "$dir"); tar -czvf "$n.tar.gz" "$n" && rm -rf "$n"; done
 
       - name: Create or update release
@@ -44,6 +45,6 @@ jobs:
           body: ${{ github.event.inputs.release-notes }}
           draft: false
           prerelease: false
-          files: dist/python-windows/*
+          files: dist/*
           overwrite_files: true
           make_latest: true
