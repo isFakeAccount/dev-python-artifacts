@@ -22,6 +22,10 @@ jobs:
       - name: Download all build artifacts
         uses: dawidd6/action-download-artifact@v23
         with:
+          # Pin to THIS run: without run_id the action searches recent runs for
+          # one with conclusion=success, but the current run is still in_progress
+          # while publishing - it would silently grab a previous run's artifact.
+          run_id: ${{ github.run_id }}
           workflow: "python-dev-kit.yml"
           name: "python-dev-kit"
           path: dist/
