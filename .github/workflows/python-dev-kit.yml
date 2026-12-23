@@ -6,6 +6,13 @@ on:
 
   workflow_dispatch:
 
+# One run at a time: a later run (dispatch or the monthly cron) queues behind
+# an in-progress one instead of racing it - two concurrent runs could otherwise
+# collide on the same timestamped release tag mid-publish.
+concurrency:
+  group: python-dev-kit
+  cancel-in-progress: false
+
 jobs:
   package-python-dev:
     name: Package Python
