@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import re
 import shutil
 import subprocess
 import sys
@@ -25,6 +26,20 @@ PLATFORMS: dict[str, Rules] = {
     "macos": Rules(include=("include/**/*",)),
     "linux": Rules(include=("include/**/*",)),
 }
+
+
+# Unix installs nest headers under include/python3.X/ (include/python3.13t/ for
+# freethreaded); Windows puts them directly under include/. Strip the version
+# dir at copy time so every OS ships the same include/ layout.
+_VERSION_DIR = re.compile(r"python3\.\d+[a-z]*")
+
+
+def _dest_rel(src: Path, install: Path) -> Path:
+    """Path of src under the package dir, without any include/python3.X/ wrapper."""
+    parts = src.relative_to(install).parts
+    if len(parts) > 2 and parts[0] == "include" and _VERSION_DIR.fullmatch(parts[1]):
+        parts = (parts[0], *parts[2:])
+    return Path(*parts)
 
 
 def log(msg: str) -> None:
@@ -52,7 +67,7 @@ def package(install: Path, out: Path) -> bool:
             log(f"[WARN] {install.name}: nothing matched {pattern}")
             ok = False
         for src in files:
-            dst = dest / src.relative_to(install)
+            dst = dest / _dest_rel(src, install)
             dst.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(src, dst)
     log(f"[{'OK' if ok else 'INCOMPLETE'}] {install.name}")
