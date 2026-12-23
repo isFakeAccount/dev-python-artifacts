@@ -1,17 +1,16 @@
 name: Publish Artifacts to GitHub Releases
 
 on:
-  workflow_dispatch:
+  # Called from python-dev-kit.yml (same run, same branch/ref as the caller).
+  # Not workflow_run: that trigger always uses the default branch's copy of
+  # this file, which breaks testing on feature branches.
+  workflow_call:
     inputs:
       release-notes:
         description: "Release notes"
         required: false
+        type: string
         default: "Includes the latest build artifacts."
-
-  workflow_run:
-    workflows: ["Python Development Kit"]
-    types:
-      - completed
 
 permissions:
   contents: write
@@ -42,7 +41,7 @@ jobs:
         with:
           tag_name: ${{ steps.iso.outputs.tag }}
           name: ${{ steps.iso.outputs.tag }}
-          body: ${{ github.event.inputs.release-notes }}
+          body: ${{ inputs.release-notes }}
           draft: false
           prerelease: false
           files: dist/*

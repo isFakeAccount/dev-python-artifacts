@@ -36,3 +36,12 @@ jobs:
           name: python-dev-kit
           path: dist/
           overwrite: true
+
+  # Reusable-workflow call: publish.yml is resolved from THIS branch/ref, so
+  # branch runs publish with branch publish logic (workflow_run would not).
+  publish:
+    name: Publish
+    needs: package-python-dev
+    permissions:
+      contents: write
+    uses: ./.github/workflows/publish.yml
