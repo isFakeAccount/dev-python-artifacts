@@ -8,7 +8,11 @@
             "name": "Python Debugger: Module",
             "type": "debugpy",
             "request": "launch",
-            "module": "dev_python_artifacts"
+            "module": "dev_python_artifacts",
+            "args": [
+                "--os",
+                "freebsd"
+            ]
         }
     ]
 }

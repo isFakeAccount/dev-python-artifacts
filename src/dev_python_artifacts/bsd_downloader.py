@@ -61,7 +61,7 @@ class FreeBSDPackage(BaseModel, frozen=True):
     def build_key(self) -> str:
         """Name of the directory this package's headers are extracted into."""
         variant = "+freethreaded" if self.name.endswith("t") else ""
-        return f"cpython-{self.version}{variant}-freebsd-{self.arch}-{self.freebsd_abiname}"
+        return f"cpython-{self.version}{variant}-freebsd-{self.normalized_arch}-{self.freebsd_abiname}"
 
     @property
     def url(self) -> str:
@@ -77,10 +77,21 @@ class FreeBSDPackage(BaseModel, frozen=True):
         return v
 
     @property
+    def normalized_arch(self) -> str:
+        """Normalizes the arch field to path friendly name.
+
+        The first two enteries are os and major ver so they are discarded. freebsd:16:aarch64 -> aarch64
+        freebsd:16:x86:64 -> x86_64
+
+        """
+        arch_split = self.arch.split(":")
+        return "_".join(arch_split[2:])
+
+    @property
     def freebsd_abiname(self) -> str:
         """Returns the FreeBSD abi name excluding the arch. Mainly to make it consistent with uv python naming."""
         os_name, major_ver, _ = self.abi.split(":")
-        return f"{os_name}{major_ver}"
+        return f"{os_name}{major_ver}".lower()
 
     @property
     def major_minor_ver(self) -> str:
