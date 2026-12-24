@@ -19,7 +19,7 @@ dev = [
 ]
 
 [project.scripts]
-dev-python-artifacts = "dev_python_artifacts.__main__.:main"
+dev-python-artifacts = "dev_python_artifacts.__main__:main"
 
 [build-system]
 requires = ["uv_build>=0.14.0,<0.15.0"]
