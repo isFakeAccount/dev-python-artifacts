@@ -8,14 +8,13 @@ import typer
 
 from dev_python_artifacts.bsd_download import download_bsd_python
 from dev_python_artifacts.utils import config_logging
-from dev_python_artifacts.uv_download import uv_python_download
-from dev_python_artifacts.uv_package_python import uv_package_python
 
 app = typer.Typer()
 
 
 @app.command()
 def download() -> None:
+    """Download dev-kit headers into ./dist."""
 
     config_logging()
 
@@ -27,7 +26,8 @@ def download() -> None:
     download_bsd_python(dest_dir)
 
 
-def main():
+def main() -> None:
+    """Run the command line interface."""
     app()
 
 

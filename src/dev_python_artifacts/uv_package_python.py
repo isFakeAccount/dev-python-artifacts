@@ -43,6 +43,7 @@ def _dest_rel(src: Path, install: Path) -> Path:
 
 
 def log(msg: str) -> None:
+    """Write a single status line to stdout."""
     sys.stdout.write(msg + "\n")  # single write, keeps thread output on separate lines
 
 
@@ -75,6 +76,7 @@ def package(install: Path, out: Path) -> bool:
 
 
 def uv_package_python() -> int:
+    """Copy the development files of every uv-managed CPython install into dist/."""
     root = Path(subprocess.run(["uv", "python", "dir"], capture_output=True, text=True, check=True).stdout.strip())
     output_dir = Path("dist")
 

@@ -9,6 +9,8 @@ from typing import Protocol
 from urllib.request import urlopen
 
 import requests
+from requests.adapters import HTTPAdapter
+from urllib3.util.retry import Retry
 
 _ZBASE32 = "ybndrfg8ejkmcpqxot1uwisza345h769"
 
@@ -20,25 +22,31 @@ class Hasher(Protocol):
 
 class Sha256Hasher:
     def __init__(self, prefix: str = "") -> None:
+        """Start a new SHA-256 hash with an optional prefix for checksum()."""
         self._hasher = sha256()
         self._prefix = prefix
 
     def update(self, data: bytes, /) -> None:
+        """Feed more data into the running hash."""
         self._hasher.update(data)
 
     def checksum(self) -> str:
+        """Return the hex digest, prefixed if one was given."""
         return self._prefix + self._hasher.hexdigest()
 
 
 class PkgBlake2bHasher:
     def __init__(self, prefix: str = "") -> None:
+        """Start a new BLAKE2b-512 hash with an optional prefix for checksum()."""
         self._hasher = blake2b()
         self._prefix = prefix
 
     def update(self, data: bytes, /) -> None:
+        """Feed more data into the running hash."""
         self._hasher.update(data)
 
     def checksum(self) -> str:
+        """Return the digest in pkg's z-base-32 encoding, prefixed if one was given."""
         number = int.from_bytes(self._hasher.digest(), "little")
         bits = self._hasher.digest_size * 8
         encoded = "".join(_ZBASE32[(number >> i) & 31] for i in range(0, bits, 5))
@@ -49,6 +57,7 @@ def determine_hasher(checksum: str) -> Hasher:
     """Return a new hasher that matches the format of ``checksum``.
 
     :raises ValueError: If the checksum type is not supported.
+
     """
     kind, separator, _ = checksum.partition("$")
     if not separator:
@@ -58,6 +67,29 @@ def determine_hasher(checksum: str) -> Hasher:
     if kind == "2":
         return PkgBlake2bHasher(prefix="2$")
     raise ValueError(f"Unsupported checksum type: {kind!r}")
+
+
+_RETRY = Retry(
+    total=5,
+    backoff_factor=1.0,
+    backoff_jitter=0.5,
+    status_forcelist=(429, 500, 502, 503, 504),
+    allowed_methods=frozenset({"GET"}),
+)
+
+
+def _retry_session() -> requests.Session:
+    """Return a session that retries transient server failures with backoff.
+
+    pkg.freebsd.org rate-limits bursts of concurrent downloads with 429, so retries are required rather than optional
+    polish. ``Retry-After`` headers are honoured when present.
+
+    """
+    session = requests.Session()
+    adapter = HTTPAdapter(max_retries=_RETRY)
+    session.mount("https://", adapter)
+    session.mount("http://", adapter)
+    return session
 
 
 def stream_download_and_hash(url: str, file_path: str | PathLike[str], target_sha256: str | None = None) -> None:
@@ -73,10 +105,14 @@ def stream_download_and_hash(url: str, file_path: str | PathLike[str], target_sh
 
     """
     hasher = determine_hasher(target_sha256) if target_sha256 is not None else None
-    part_path = Path(file_path).with_name(file_path.name + ".part")
+    dest_path = Path(file_path)
+    part_path = dest_path.with_name(dest_path.name + ".part")
 
     try:
-        with requests.get(url, stream=True, timeout=(10, 60)) as response:
+        with (
+            _retry_session() as session,
+            session.get(url, stream=True, timeout=(10, 60)) as response,
+        ):
             response.raise_for_status()
 
             with part_path.open("wb") as fp:
@@ -120,12 +156,14 @@ def fetch(url: str) -> bytes:
     :raises requests.Timeout: If the connection or a read times out.
 
     """
-    response = requests.get(url, timeout=180)
-    response.raise_for_status()
-    return response.content
+    with _retry_session() as session:
+        response = session.get(url, timeout=180)
+        response.raise_for_status()
+        return response.content
 
 
 def config_logging() -> None:
+    """Configure root logging to write INFO records to stdout."""
     LOGGING_CONFIG = {
         "version": 1,
         "disable_existing_loggers": False,

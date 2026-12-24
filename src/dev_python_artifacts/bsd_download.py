@@ -7,8 +7,9 @@ import io
 import logging
 import re
 import tarfile
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
-from os import PathLike
+from os import PathLike, cpu_count
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Self
@@ -23,6 +24,7 @@ logger = logging.getLogger(__name__)
 
 FREEBSD_BASEURL = "https://pkg.freebsd.org"
 _PY_PKG = re.compile(r"^python(\d{2,3})(t?)$")
+MAX_DOWNLOAD_WORKERS = cpu_count() or 2
 
 
 class Dependency(BaseModel, frozen=True):
@@ -57,16 +59,19 @@ class FreeBSDPackage(BaseModel, frozen=True):
 
     @property
     def build_key(self) -> str:
+        """Name of the directory this package's headers are extracted into."""
         variant = "+freethreaded" if self.name.endswith("t") else ""
         return f"cpython-{self.version}{variant}-{self.abi.replace(':', '-')}"
 
     @property
     def url(self) -> str:
+        """Download URL of the package within its repository."""
         return f"{FREEBSD_BASEURL}/{self.abi}/latest/{self.repopath}"
 
     @field_validator("version", mode="before")
     @classmethod
     def clean_version(cls, v: object) -> object:
+        """Drop the package revision suffix, e.g. '3.12.16_1' becomes '3.12.16'."""
         if isinstance(v, str):
             return v.split("_", 1)[0]
         return v
@@ -94,10 +99,12 @@ class FreeBSDTarget:
 
     @classmethod
     def parse(cls, abi: str) -> Self:
+        """Parse an ABI string like 'FreeBSD:14:amd64' into a target."""
         _, major_ver, arch = abi.split(":")
         return cls(int(major_ver), arch)
 
     def __str__(self) -> str:
+        """Render the target back as its ABI string."""
         return f"FreeBSD:{self.major_ver}:{self.arch}"
 
 
@@ -121,6 +128,7 @@ def fetch_catalog(freebsdtar: FreeBSDTarget) -> list[FreeBSDPackage]:
 
 
 def filter_py_pkgs(all_pkgs: list[FreeBSDPackage]) -> list[FreeBSDPackage]:
+    """Keep only CPython interpreter packages with a still-maintained version."""
     supported = get_python_versions_with_eol()
     python_pkgs: list[FreeBSDPackage] = []
     for package in all_pkgs:
@@ -144,6 +152,7 @@ def find_latest_abi() -> list[FreeBSDTarget]:
 
 
 def install_pkg(pkg: FreeBSDPackage, dest: Path) -> None:
+    """Download, checksum-verify, and extract one package's headers into dest."""
     with TemporaryDirectory() as tmp_dir:
         path = Path(tmp_dir) / pkg.name
         stream_download_and_hash(pkg.url, path, pkg.sum)
@@ -159,7 +168,8 @@ def install_pkg(pkg: FreeBSDPackage, dest: Path) -> None:
             tar.extractall(path=dest / pkg.build_key / "include", members=headers, filter="data")
 
 
-def download_bsd_python(dest: PathLike) -> None:
+def download_bsd_python(dest: PathLike[str]) -> None:
+    """Download and extract maintained CPython header kits for the latest FreeBSD release into dest."""
     freebsd_abis = find_latest_abi()
     abi_python_map: dict[FreeBSDTarget, list[FreeBSDPackage]] = {}
     for abi in freebsd_abis:
@@ -169,19 +179,31 @@ def download_bsd_python(dest: PathLike) -> None:
             abi_python_map.setdefault(abi, python_pks)
             logger.info("%s: %s Python Packages detected.", abi, len(python_pks))
         except HTTPError as e:
-            if e.response.status_code == 404:
+            if e.response is not None and e.response.status_code == 404:
                 logger.info("%s: no ports repo, skipped", abi)
 
     total_bytes = sum(python_pkg.pkgsize for python_pkgs in abi_python_map.values() for python_pkg in python_pkgs)
     packages_num = sum(len(python_pkgs) for python_pkgs in abi_python_map.values())
     logger.info("Selected %s packages, Download size: %s GB", packages_num, total_bytes / 1e9)
 
-    for py_pkgs in abi_python_map.values():
-        for py_pkg in py_pkgs:
-            install_pkg(py_pkg, dest)
-    # with ThreadPoolExecutor(max_workers=cpu_count() or 2) as pool:
-    #     results = pool.map
+    all_pkgs = [py_pkg for python_pkgs in abi_python_map.values() for py_pkg in python_pkgs]
+    dest_path = Path(dest)
+    failures: list[tuple[FreeBSDPackage, Exception]] = []
+    with ThreadPoolExecutor(max_workers=MAX_DOWNLOAD_WORKERS) as pool:
+        futures = {pool.submit(install_pkg, pkg, dest_path): pkg for pkg in all_pkgs}
+        for future in as_completed(futures):
+            pkg = futures[future]
+            try:
+                future.result()
+            except Exception as exc:  # noqa: BLE001 - collected and re-raised as RuntimeError after all tasks finish
+                failures.append((pkg, exc))
+                logger.error("Failed to install %s: %s", pkg.build_key, exc)
+
+    if failures:
+        failed = ", ".join(pkg.build_key for pkg, _ in failures)
+        raise RuntimeError(f"{len(failures)}/{len(all_pkgs)} packages failed to install: {failed}") from failures[0][1]
+    logger.info("Installed %s packages into %s", len(all_pkgs), dest_path)
 
 
 if __name__ == "__main__":
-    download_bsd_python()
+    download_bsd_python(Path.cwd() / "dist")

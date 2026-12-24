@@ -27,6 +27,7 @@ class PythonBuild:
 
     @property
     def minor_version(self) -> str:
+        """The major.minor part of the build's version, e.g. '3.14'."""
         return f"{self.version.release[0]}.{self.version.release[1]}"
 
     @classmethod
@@ -85,6 +86,7 @@ def select_latest_builds(
     builds: dict[str, PythonBuild],
     supported_minor_versions: set[str],
 ) -> list[PythonBuild]:
+    """Keep only the newest supported build for each platform/variant slot."""
     # Group by (minor, variant, os, arch, libc) so the same platform slot across
     # different OSes (e.g. windows vs macos x86_64) never collides.
     latest: dict[tuple[str, str, str, str, str], PythonBuild] = {}
@@ -104,6 +106,7 @@ def select_latest_builds(
 
 
 def install_python_builds(builds: list[PythonBuild]) -> None:
+    """Install the given builds via `uv python install --no-bin`."""
     if not builds:
         raise RuntimeError("No supported CPython builds were found.")
 
@@ -114,6 +117,7 @@ def install_python_builds(builds: list[PythonBuild]) -> None:
 
 
 def uv_python_download() -> None:
+    """Download the latest maintained CPython build for every platform slot."""
     available_builds = fetch_available_builds()
     supported_minor_versions = get_python_versions_with_eol()
 
