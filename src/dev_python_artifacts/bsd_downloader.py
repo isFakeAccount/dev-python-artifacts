@@ -174,7 +174,7 @@ def install_pkg(pkg: FreeBSDPackage, dest: Path) -> None:
             tar.extractall(path=dest / pkg.build_key / "include", members=headers, filter="data")
 
 
-def download_bsd_python(dest: PathLike[str]) -> None:
+def bsd_download_python(dest: PathLike[str]) -> None:
     """Download and extract maintained CPython header kits for the latest FreeBSD release into dest."""
     freebsd_abis = find_latest_abi()
     abi_python_map: dict[FreeBSDTarget, list[FreeBSDPackage]] = {}
@@ -213,4 +213,4 @@ def download_bsd_python(dest: PathLike[str]) -> None:
 
 
 if __name__ == "__main__":
-    download_bsd_python(Path.cwd() / "dist")
+    bsd_download_python(Path.cwd() / "dist")

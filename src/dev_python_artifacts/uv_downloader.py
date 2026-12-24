@@ -118,7 +118,7 @@ def install_python_builds(builds: list[PythonBuild]) -> None:
     )
 
 
-def uv_python_download(dest_dir: Path) -> None:
+def multi_uv_download_python(dest_dir: Path) -> None:
     """Download the latest maintained CPython build for every platform slot and package its dev files into dest_dir."""
     available_builds = fetch_available_builds()
     supported_minor_versions = get_python_versions_with_eol()

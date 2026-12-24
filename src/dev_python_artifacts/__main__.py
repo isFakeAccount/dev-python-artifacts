@@ -7,9 +7,9 @@ from typing import Annotated
 
 import typer
 
-from dev_python_artifacts.bsd_download import download_bsd_python
+from dev_python_artifacts.bsd_downloader import bsd_download_python
 from dev_python_artifacts.utils import config_logging
-from dev_python_artifacts.uv_download import uv_python_download
+from dev_python_artifacts.uv_downloader import multi_uv_download_python
 
 app = typer.Typer()
 
@@ -30,8 +30,8 @@ def download(
 ) -> None:
     """Download dev-kit headers."""
 
-    uv_python_download(dest_dir)
-    download_bsd_python(dest_dir)
+    multi_uv_download_python(dest_dir)
+    bsd_download_python(dest_dir)
 
 
 def main() -> None:
