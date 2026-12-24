@@ -33,6 +33,13 @@ PLATFORMS: dict[str, Rules] = {
 # dir at copy time so every OS ships the same include/ layout.
 _VERSION_DIR = re.compile(r"python3\.\d+[a-z]*")
 
+# The linux x86_64 march family ships equivalent dev-kit headers: the baseline
+# (x86_64) and each of v2/v3/v4 differ only in a few pyconfig.h configure-probe
+# lines, and v2/v3/v4 are byte-identical to each other. The baseline is kept as
+# is; the one surviving variant (v2) is renamed here to stand for the whole
+# family, while v3/v4 are dropped at download time.
+_MARCH_FAMILY = "x86_64_v2_v3_v4"
+
 
 def _dest_rel(src: Path, install: Path) -> Path:
     """Path of src under the package dir, without any include/python3.X/ wrapper."""
@@ -42,13 +49,22 @@ def _dest_rel(src: Path, install: Path) -> Path:
     return Path(*parts)
 
 
+def _dest_dir_name(install_name: str, target_os: str) -> str:
+    """Dist dir name for an install; the kept x86_64_v2 build is renamed to stand for the march family."""
+    fields = install_name.split("-")
+    if target_os == "linux" and len(fields) > 3 and fields[3] == "x86_64_v2":
+        fields[3] = _MARCH_FAMILY
+        return "-".join(fields)
+    return install_name
+
+
 def log(msg: str) -> None:
     """Write a single status line to stdout."""
     sys.stdout.write(msg + "\n")  # single write, keeps thread output on separate lines
 
 
 def package(install: Path, out: Path) -> bool:
-    """Copy one install's development files to out/<install name>/."""
+    """Copy one install's development files to its dist dir under out/."""
     # uv names install dirs cpython-<version>-<os>-<arch>-<libc>; "+freethreaded"
     # is glued onto <version>, so the OS is always the third dash-separated field.
     fields = install.name.split("-")
@@ -58,7 +74,7 @@ def package(install: Path, out: Path) -> bool:
         log(f"[SKIP] {install.name}: no rules for {target_os!r}")
         return True
 
-    dest = out / install.name
+    dest = out / _dest_dir_name(install.name, target_os)
     shutil.rmtree(dest, ignore_errors=True)
 
     ok = True
@@ -71,7 +87,7 @@ def package(install: Path, out: Path) -> bool:
             dst = dest / _dest_rel(src, install)
             dst.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(src, dst)
-    log(f"[{'OK' if ok else 'INCOMPLETE'}] {install.name}")
+    log(f"[{'OK' if ok else 'INCOMPLETE'}] {dest.name}")
     return ok
 
 

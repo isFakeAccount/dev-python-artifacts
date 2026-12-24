@@ -74,9 +74,12 @@ def fetch_available_builds() -> dict[str, PythonBuild]:
         if build is None:
             continue
 
-        # Duplicates caused by architecture variants (x86_64_v2, ...) are silently
-        # dropped; headers will be the same across the x86_64 versions.
-        if build.arch.startswith("x86_64_v"):
+        # The x86_64 march family (linux only) ships equivalent dev-kit headers:
+        # v2/v3/v4 are byte-identical to each other and differ from the baseline
+        # only in a few pyconfig.h configure-probe lines. Keep the baseline as is
+        # plus one variant (v2), which packaging renames to x86_64_v2_v3_v4; drop
+        # the redundant v3/v4.
+        if build.arch in {"x86_64_v3", "x86_64_v4"}:
             continue
 
         builds[build.key] = build
