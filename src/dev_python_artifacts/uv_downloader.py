@@ -11,7 +11,7 @@ from typing import Any
 
 from packaging.version import Version
 
-from dev_python_artifacts.utils import get_python_versions_with_eol
+from dev_python_artifacts.utils import OperatingSystem, get_python_versions_with_eol
 from dev_python_artifacts.uv_package_python import uv_package_python
 
 
@@ -118,8 +118,8 @@ def install_python_builds(builds: list[PythonBuild]) -> None:
     )
 
 
-def multi_uv_download_python(dest_dir: Path) -> None:
-    """Download the latest maintained CPython build for every platform slot and package its dev files into dest_dir."""
+def multi_uv_download_python(dest_dir: Path, operating_systems: list[OperatingSystem] | None = None) -> None:
+    """Download the latest maintained CPython build for each platform slot, optionally filtered to the given OSes, and package its dev files into dest_dir."""
     available_builds = fetch_available_builds()
     supported_minor_versions = get_python_versions_with_eol()
 
@@ -127,6 +127,10 @@ def multi_uv_download_python(dest_dir: Path) -> None:
         available_builds,
         supported_minor_versions,
     )
+
+    if operating_systems is not None:
+        selected_os_values = {o.value for o in operating_systems}
+        selected_builds = [build for build in selected_builds if build.os in selected_os_values]
 
     print(f"Selected {len(selected_builds)} CPython builds:")
     for build in selected_builds:

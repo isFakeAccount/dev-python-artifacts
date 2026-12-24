@@ -3,6 +3,7 @@
 import json
 import logging.config
 import tomllib
+from enum import StrEnum
 from hashlib import blake2b, sha256
 from importlib.resources import files
 from os import PathLike
@@ -15,6 +16,15 @@ from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
 
 _ZBASE32 = "ybndrfg8ejkmcpqxot1uwisza345h769"
+
+
+class OperatingSystem(StrEnum):
+    """Operating systems this tool can download Python SDKs for."""
+
+    WINDOWS = "windows"
+    MACOS = "macos"
+    LINUX = "linux"
+    FREEBSD = "freebsd"
 
 
 class Hasher(Protocol):

@@ -8,7 +8,7 @@ from typing import Annotated
 import typer
 
 from dev_python_artifacts.bsd_downloader import bsd_download_python
-from dev_python_artifacts.utils import config_logging
+from dev_python_artifacts.utils import OperatingSystem, config_logging
 from dev_python_artifacts.uv_downloader import multi_uv_download_python
 
 app = typer.Typer()
@@ -27,11 +27,20 @@ def download(
             help="Directory to write the dev-kits into.",
         ),
     ] = _DEFAULT_DEST_DIR,
+    os: Annotated[
+        list[OperatingSystem] | None,
+        typer.Option(help="Only download for these OSes; downloads all supported OSes when omitted."),
+    ] = None,
 ) -> None:
     """Download dev-kit headers."""
 
-    multi_uv_download_python(dest_dir)
-    bsd_download_python(dest_dir)
+    uv_oses = {OperatingSystem.WINDOWS, OperatingSystem.MACOS, OperatingSystem.LINUX}
+
+    if os is None or uv_oses & set(os):
+        multi_uv_download_python(dest_dir, os)
+
+    if os is None or OperatingSystem.FREEBSD in os:
+        bsd_download_python(dest_dir)
 
 
 def main() -> None:
