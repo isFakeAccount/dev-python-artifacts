@@ -13,12 +13,13 @@ just-fmt:
 
 # Run code and docstring formatting and linter
 fmt:
-    uv run ruff format .github/scripts
-    uv run ruff check .github/scripts --fix
+    uv run docstrfmt src/
+    uv run ruff format src/
+    uv run ruff check src/ --fix
 
 # Run static analysis and linting
 static:
-    uv run mypy .github/scripts
+    uv run mypy src/
 
 # Runs all tasks
 all: static fmt

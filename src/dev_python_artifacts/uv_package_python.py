@@ -74,7 +74,7 @@ def package(install: Path, out: Path) -> bool:
     return ok
 
 
-def main() -> int:
+def uv_package_python() -> int:
     root = Path(subprocess.run(["uv", "python", "dir"], capture_output=True, text=True, check=True).stdout.strip())
     output_dir = Path("dist")
 
@@ -86,7 +86,3 @@ def main() -> int:
     with ThreadPoolExecutor(max_workers=min(len(installs), 8)) as pool:
         results = list(pool.map(lambda p: package(p, output_dir), installs))
     return 0 if all(results) else 1
-
-
-if __name__ == "__main__":
-    sys.exit(main())

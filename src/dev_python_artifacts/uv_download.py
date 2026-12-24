@@ -7,9 +7,10 @@ import json
 import subprocess
 from dataclasses import dataclass
 from typing import Any
-from urllib.request import urlopen
 
 from packaging.version import Version
+
+from dev_python_artifacts.utils import get_python_versions_with_eol
 
 
 @dataclass(frozen=True, slots=True)
@@ -80,13 +81,6 @@ def fetch_available_builds() -> dict[str, PythonBuild]:
     return builds
 
 
-def get_python_versions_with_eol() -> set[str]:
-    with urlopen("https://endoflife.date/api/v1/products/python") as response:
-        eol_data = json.loads(response.read())
-
-    return {release["name"] for release in eol_data["result"]["releases"] if release["isMaintained"]}
-
-
 def select_latest_builds(
     builds: dict[str, PythonBuild],
     supported_minor_versions: set[str],
@@ -119,7 +113,7 @@ def install_python_builds(builds: list[PythonBuild]) -> None:
     )
 
 
-def main() -> None:
+def uv_python_download() -> None:
     available_builds = fetch_available_builds()
     supported_minor_versions = get_python_versions_with_eol()
 
@@ -133,7 +127,3 @@ def main() -> None:
         print(f"  {build.key}")
 
     install_python_builds(selected_builds)
-
-
-if __name__ == "__main__":
-    main()

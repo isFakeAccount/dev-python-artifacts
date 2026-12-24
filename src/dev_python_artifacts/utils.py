@@ -1,0 +1,150 @@
+"""Provides utility functions for dev python artifacts"""
+
+import json
+import logging.config
+from hashlib import blake2b, sha256
+from os import PathLike
+from pathlib import Path
+from typing import Protocol
+from urllib.request import urlopen
+
+import requests
+
+_ZBASE32 = "ybndrfg8ejkmcpqxot1uwisza345h769"
+
+
+class Hasher(Protocol):
+    def update(self, data: bytes, /) -> None: ...
+    def checksum(self) -> str: ...
+
+
+class Sha256Hasher:
+    def __init__(self, prefix: str = "") -> None:
+        self._hasher = sha256()
+        self._prefix = prefix
+
+    def update(self, data: bytes, /) -> None:
+        self._hasher.update(data)
+
+    def checksum(self) -> str:
+        return self._prefix + self._hasher.hexdigest()
+
+
+class PkgBlake2bHasher:
+    def __init__(self, prefix: str = "") -> None:
+        self._hasher = blake2b()
+        self._prefix = prefix
+
+    def update(self, data: bytes, /) -> None:
+        self._hasher.update(data)
+
+    def checksum(self) -> str:
+        number = int.from_bytes(self._hasher.digest(), "little")
+        bits = self._hasher.digest_size * 8
+        encoded = "".join(_ZBASE32[(number >> i) & 31] for i in range(0, bits, 5))
+        return self._prefix + encoded
+
+
+def determine_hasher(checksum: str) -> Hasher:
+    """Return a new hasher that matches the format of ``checksum``.
+
+    :raises ValueError: If the checksum type is not supported.
+    """
+    kind, separator, _ = checksum.partition("$")
+    if not separator:
+        return Sha256Hasher()
+    if kind == "1":
+        return Sha256Hasher(prefix="1$")
+    if kind == "2":
+        return PkgBlake2bHasher(prefix="2$")
+    raise ValueError(f"Unsupported checksum type: {kind!r}")
+
+
+def stream_download_and_hash(url: str, file_path: str | PathLike[str], target_sha256: str | None = None) -> None:
+    """Stream a file from a URL to disk, verifying its SHA-256 if one is given.
+
+    :param url: The URL to download the file from.
+    :param file_path: The path to save the downloaded file.
+    :param target_sha256: The expected SHA-256 hex digest, or None to skip verification.
+
+    :raises ConnectionError: If the HTTP request fails.
+    :raises ValueError: If the checksum doesn't match.
+    :raises OSError: If there is an error writing the file to disk.
+
+    """
+    hasher = determine_hasher(target_sha256) if target_sha256 is not None else None
+    part_path = Path(file_path).with_name(file_path.name + ".part")
+
+    try:
+        with requests.get(url, stream=True, timeout=(10, 60)) as response:
+            response.raise_for_status()
+
+            with part_path.open("wb") as fp:
+                for chunk in response.iter_content(chunk_size=1024 * 1024):
+                    fp.write(chunk)
+
+                    if hasher is not None:
+                        hasher.update(chunk)
+
+        if target_sha256 is not None and hasher is not None and hasher.checksum() != target_sha256.lower():
+            raise ValueError(f"Hash mismatch for {url}")
+
+        part_path.replace(file_path)
+    except requests.RequestException as err:
+        raise ConnectionError(f"Failed to download {url}: {err}") from err
+    finally:
+        part_path.unlink(missing_ok=True)
+
+
+def get_python_versions_with_eol() -> set[str]:
+    """Fetches Python versions that are still maintained.
+
+    :returns: set of strs with Python versions.
+
+    """
+    with urlopen("https://endoflife.date/api/v1/products/python") as response:
+        eol_data = json.loads(response.read())
+
+    return {release["name"] for release in eol_data["result"]["releases"] if release["isMaintained"]}
+
+
+def fetch(url: str) -> bytes:
+    """Download a URL and return the response body.
+
+    :param str url: The URL to fetch.
+
+    :returns: The raw response body.
+
+    :raises requests.HTTPError: If the server returns a 4xx or 5xx status.
+    :raises requests.ConnectionError: If the server cannot be reached.
+    :raises requests.Timeout: If the connection or a read times out.
+
+    """
+    response = requests.get(url, timeout=180)
+    response.raise_for_status()
+    return response.content
+
+
+def config_logging() -> None:
+    LOGGING_CONFIG = {
+        "version": 1,
+        "disable_existing_loggers": False,
+        "formatters": {
+            "simple": {
+                "format": "%(asctime)s | %(levelname)s | %(name)s | %(message)s",
+                "datefmt": "%Y-%m-%d %H:%M:%S",
+            },
+        },
+        "handlers": {
+            "console": {
+                "class": "logging.StreamHandler",
+                "formatter": "simple",
+                "stream": "ext://sys.stdout",
+            },
+        },
+        "root": {
+            "handlers": ["console"],
+            "level": "INFO",
+        },
+    }
+    logging.config.dictConfig(LOGGING_CONFIG)

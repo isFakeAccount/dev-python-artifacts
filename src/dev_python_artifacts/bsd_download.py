@@ -1,0 +1,187 @@
+#!/usr/bin/env python3
+"""Download maintained CPython dev-kit headers from the FreeBSD package repository."""
+
+from __future__ import annotations
+
+import io
+import logging
+import re
+import tarfile
+from dataclasses import dataclass
+from os import PathLike
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from typing import Self
+
+from pydantic import BaseModel, Field, TypeAdapter, field_validator
+from requests.exceptions import HTTPError
+
+from dev_python_artifacts.utils import fetch, get_python_versions_with_eol, stream_download_and_hash
+
+logger = logging.getLogger(__name__)
+
+
+FREEBSD_BASEURL = "https://pkg.freebsd.org"
+_PY_PKG = re.compile(r"^python(\d{2,3})(t?)$")
+
+
+class Dependency(BaseModel, frozen=True):
+    origin: str
+    version: str
+
+
+class FreeBSDPackage(BaseModel, frozen=True):
+    name: str
+    origin: str
+    version: str
+    comment: str
+    maintainer: str
+    abi: str
+    arch: str
+    prefix: str
+    sum: str
+    flatsize: int  # installed size in bytes
+    pkgsize: int  # download size in bytes
+    path: str
+    repopath: str
+    desc: str
+    www: str = ""
+    licenselogic: str = ""
+    licenses: list[str] = Field(default_factory=list)
+    categories: list[str] = Field(default_factory=list)
+    deps: dict[str, Dependency] = Field(default_factory=dict)
+    shlibs_required: list[str] = Field(default_factory=list)
+    shlibs_provided: list[str] = Field(default_factory=list)
+    options: dict[str, str] = Field(default_factory=dict)
+    annotations: dict[str, str] = Field(default_factory=dict)
+
+    @property
+    def build_key(self) -> str:
+        variant = "+freethreaded" if self.name.endswith("t") else ""
+        return f"cpython-{self.version}{variant}-{self.abi.replace(':', '-')}"
+
+    @property
+    def url(self) -> str:
+        return f"{FREEBSD_BASEURL}/{self.abi}/latest/{self.repopath}"
+
+    @field_validator("version", mode="before")
+    @classmethod
+    def clean_version(cls, v: object) -> object:
+        if isinstance(v, str):
+            return v.split("_", 1)[0]
+        return v
+
+    @property
+    def major_minor_ver(self) -> str:
+        """Gets the major and minor number from the version field.
+
+        Relevant for filtering python versions since we only care about the major and minor field. e.g 3.12
+
+        """
+        ver_split = self.version.split(".")
+        return f"{ver_split[0]}.{ver_split[1]}"
+
+
+PACKAGE_ADAPTER = TypeAdapter(FreeBSDPackage)
+
+
+@dataclass(frozen=True)
+class FreeBSDTarget:
+    """Represents the FreeBSD Target like FreeBSD:14:amd64"""
+
+    major_ver: int
+    arch: str
+
+    @classmethod
+    def parse(cls, abi: str) -> Self:
+        _, major_ver, arch = abi.split(":")
+        return cls(int(major_ver), arch)
+
+    def __str__(self) -> str:
+        return f"FreeBSD:{self.major_ver}:{self.arch}"
+
+
+def fetch_catalog(freebsdtar: FreeBSDTarget) -> list[FreeBSDPackage]:
+    """Read one repository's packagesite.yaml (NDJSON) out of its packagesite.pkg."""
+    url = f"{FREEBSD_BASEURL}/{freebsdtar}/latest/packagesite.pkg"
+    archive = fetch(url)
+
+    with tarfile.open(fileobj=io.BytesIO(archive), mode="r:*") as tar:
+        try:
+            member = tar.extractfile("packagesite.yaml")
+        except KeyError:
+            raise ValueError(f"{url}: archive has no packagesite.yaml") from None
+
+        if member is None:
+            raise ValueError(f"{url}: packagesite.yaml is not a regular file")
+
+        data = member.read()
+
+    return [PACKAGE_ADAPTER.validate_json(line) for line in data.splitlines() if line.strip()]
+
+
+def filter_py_pkgs(all_pkgs: list[FreeBSDPackage]) -> list[FreeBSDPackage]:
+    supported = get_python_versions_with_eol()
+    python_pkgs: list[FreeBSDPackage] = []
+    for package in all_pkgs:
+        if _PY_PKG.match(package.name):
+            python_pkgs.append(package)
+
+    # Filter maintained python versions only
+    maintained_ver = []
+    for python_pkg in python_pkgs:
+        if python_pkg.major_minor_ver in supported:
+            maintained_ver.append(python_pkg)
+    return maintained_ver
+
+
+def find_latest_abi() -> list[FreeBSDTarget]:
+    """Every ABI listed on the repo front page with major >= min_version."""
+    index = fetch(FREEBSD_BASEURL + "/").decode(errors="replace")
+    found = {FreeBSDTarget.parse(match) for match in re.findall(r"FreeBSD:\d+:[a-z0-9]+", index)}
+    latest_major_ver = max(found, key=lambda freebsd_tar: freebsd_tar.major_ver).major_ver
+    return [freebsd_tar for freebsd_tar in found if freebsd_tar.major_ver == latest_major_ver]
+
+
+def install_pkg(pkg: FreeBSDPackage, dest: Path) -> None:
+    with TemporaryDirectory() as tmp_dir:
+        path = Path(tmp_dir) / pkg.name
+        stream_download_and_hash(pkg.url, path, pkg.sum)
+
+        with tarfile.open(path) as tar:
+            headers = []
+            for member in tar.getmembers():
+                parts = member.name.lstrip("/").split("/")
+                # usr/local/include/pythonX.Y/<rest>
+                if len(parts) > 4 and parts[:3] == ["usr", "local", "include"] and parts[3].startswith("python"):
+                    headers.append(member.replace(name="/".join(parts[4:])))
+
+            tar.extractall(path=dest / pkg.build_key / "include", members=headers, filter="data")
+
+
+def download_bsd_python(dest: PathLike) -> None:
+    freebsd_abis = find_latest_abi()
+    abi_python_map: dict[FreeBSDTarget, list[FreeBSDPackage]] = {}
+    for abi in freebsd_abis:
+        try:
+            pkgs = fetch_catalog(abi)
+            python_pks = filter_py_pkgs(pkgs)
+            abi_python_map.setdefault(abi, python_pks)
+            logger.info("%s: %s Python Packages detected.", abi, len(python_pks))
+        except HTTPError as e:
+            if e.response.status_code == 404:
+                logger.info("%s: no ports repo, skipped", abi)
+
+    total_bytes = sum(python_pkg.pkgsize for python_pkgs in abi_python_map.values() for python_pkg in python_pkgs)
+    packages_num = sum(len(python_pkgs) for python_pkgs in abi_python_map.values())
+    logger.info("Selected %s packages, Download size: %s GB", packages_num, total_bytes / 1e9)
+
+    for py_pkgs in abi_python_map.values():
+        for py_pkg in py_pkgs:
+            install_pkg(py_pkg, dest)
+    # with ThreadPoolExecutor(max_workers=cpu_count() or 2) as pool:
+    #     results = pool.map
+
+
+if __name__ == "__main__":
+    download_bsd_python()

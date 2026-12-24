@@ -5,11 +5,10 @@
     "version": "0.2.0",
     "configurations": [
         {
-            "name": "Python Debugger: uv_download.py",
+            "name": "Python Debugger: Module",
             "type": "debugpy",
             "request": "launch",
-            "program": "${workspaceFolder}/.github/scripts/uv_download.py",
-            "console": "integratedTerminal"
+            "module": "dev_python_artifacts"
         }
     ]
 }
