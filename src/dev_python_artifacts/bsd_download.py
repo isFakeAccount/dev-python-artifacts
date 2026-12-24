@@ -61,7 +61,7 @@ class FreeBSDPackage(BaseModel, frozen=True):
     def build_key(self) -> str:
         """Name of the directory this package's headers are extracted into."""
         variant = "+freethreaded" if self.name.endswith("t") else ""
-        return f"cpython-{self.version}{variant}-{self.abi.replace(':', '-')}"
+        return f"cpython-{self.version}{variant}-freebsd-{self.arch}-{self.freebsd_abiname}"
 
     @property
     def url(self) -> str:
@@ -75,6 +75,12 @@ class FreeBSDPackage(BaseModel, frozen=True):
         if isinstance(v, str):
             return v.split("_", 1)[0]
         return v
+
+    @property
+    def freebsd_abiname(self) -> str:
+        """Returns the FreeBSD abi name excluding the arch. Mainly to make it consistent with uv python naming."""
+        os_name, major_ver, _ = self.abi.split(":")
+        return f"{os_name}{major_ver}"
 
     @property
     def major_minor_ver(self) -> str:
@@ -188,6 +194,7 @@ def download_bsd_python(dest: PathLike[str]) -> None:
 
     all_pkgs = [py_pkg for python_pkgs in abi_python_map.values() for py_pkg in python_pkgs]
     dest_path = Path(dest)
+    dest_path.mkdir(parents=True, exist_ok=True)
     failures: list[tuple[FreeBSDPackage, Exception]] = []
     with ThreadPoolExecutor(max_workers=MAX_DOWNLOAD_WORKERS) as pool:
         futures = {pool.submit(install_pkg, pkg, dest_path): pkg for pkg in all_pkgs}

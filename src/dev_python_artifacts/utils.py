@@ -2,7 +2,9 @@
 
 import json
 import logging.config
+import tomllib
 from hashlib import blake2b, sha256
+from importlib.resources import files
 from os import PathLike
 from pathlib import Path
 from typing import Protocol
@@ -163,26 +165,6 @@ def fetch(url: str) -> bytes:
 
 
 def config_logging() -> None:
-    """Configure root logging to write INFO records to stdout."""
-    LOGGING_CONFIG = {
-        "version": 1,
-        "disable_existing_loggers": False,
-        "formatters": {
-            "simple": {
-                "format": "%(asctime)s | %(levelname)s | %(name)s | %(message)s",
-                "datefmt": "%Y-%m-%d %H:%M:%S",
-            },
-        },
-        "handlers": {
-            "console": {
-                "class": "logging.StreamHandler",
-                "formatter": "simple",
-                "stream": "ext://sys.stdout",
-            },
-        },
-        "root": {
-            "handlers": ["console"],
-            "level": "INFO",
-        },
-    }
-    logging.config.dictConfig(LOGGING_CONFIG)
+    """Configure root logging from the package's bundled logging.toml."""
+    toml_text = (files("dev_python_artifacts") / "logging.toml").read_bytes().decode("utf-8")
+    logging.config.dictConfig(tomllib.loads(toml_text))

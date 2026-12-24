@@ -75,10 +75,9 @@ def package(install: Path, out: Path) -> bool:
     return ok
 
 
-def uv_package_python() -> int:
-    """Copy the development files of every uv-managed CPython install into dist/."""
+def uv_package_python(output_dir: Path) -> int:
+    """Copy the development files of every uv-managed CPython install into output_dir."""
     root = Path(subprocess.run(["uv", "python", "dir"], capture_output=True, text=True, check=True).stdout.strip())
-    output_dir = Path("dist")
 
     # uv's minor-version symlinks/junctions duplicate the real installs
     installs = [p for p in sorted(root.glob("cpython-*")) if p.is_dir() and not p.is_symlink() and not getattr(p, "is_junction", lambda: False)()]
