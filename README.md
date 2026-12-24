@@ -7,4 +7,4 @@ The Dev libraries include the x86, x86_64, and aarch64 libraries and can be used
 
 ## Credit
 
-- [astral-sh/python-build-standalone](https://github.com/astral-sh/python-build-standalone) — source of the Windows/macOS/Linux CPython builds.
+- [astral-sh/python-build-standalone](https://github.com/astral-sh/python-build-standalone), source of the Windows/macOS/Linux CPython builds.
