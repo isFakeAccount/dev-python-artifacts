@@ -28,14 +28,11 @@ jobs:
       - name: Set up Python
         uses: actions/setup-python@v7
 
-      - name: Download all Python versions using uv
-        run: |
-          python -V
-          uv sync
-          uv run python .github/scripts/uv_download.py
+      - name: Install dev-python-artifacts CLI
+        run: uv sync
 
-      - name: Run packaging script
-        run: uv run python .github/scripts/package_python.py
+      - name: Download and package all Python dev-kit headers
+        run: uv run dev-python-artifacts
 
       - name: Upload SDK artifacts
         uses: actions/upload-artifact@v7
