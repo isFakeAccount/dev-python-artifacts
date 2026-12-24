@@ -8,6 +8,7 @@ dependencies = [
     "packaging>=26.4",
     "pydantic>=2.14.4",
     "requests>=2.34.2",
+    "rich>=15.0.0",
     "typer>=0.29.5",
 ]
 

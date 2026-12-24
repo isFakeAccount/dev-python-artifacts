@@ -7,6 +7,7 @@ import io
 import logging
 import re
 import tarfile
+from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
 from os import PathLike, cpu_count
@@ -16,6 +17,13 @@ from typing import Self
 
 from pydantic import BaseModel, Field, TypeAdapter, field_validator
 from requests.exceptions import HTTPError
+from rich.progress import (
+    BarColumn,
+    DownloadColumn,
+    Progress,
+    TextColumn,
+    TransferSpeedColumn,
+)
 
 from dev_python_artifacts.utils import fetch, get_python_versions_with_eol, stream_download_and_hash
 
@@ -168,21 +176,34 @@ def find_latest_abi() -> list[FreeBSDTarget]:
     return [freebsd_tar for freebsd_tar in found if freebsd_tar.major_ver == latest_major_ver]
 
 
-def install_pkg(pkg: FreeBSDPackage, dest: Path) -> None:
+def install_pkg(pkg: FreeBSDPackage, dest: Path, progress: Progress) -> None:
     """Download, checksum-verify, and extract one package's headers into dest."""
-    with TemporaryDirectory() as tmp_dir:
-        path = Path(tmp_dir) / pkg.name
-        stream_download_and_hash(pkg.url, path, pkg.sum)
+    task_id = progress.add_task(pkg.build_key, total=pkg.pkgsize)
+    try:
+        with TemporaryDirectory() as tmp_dir:
+            path = Path(tmp_dir) / pkg.name
+            stream_download_and_hash(pkg.url, path, pkg.sum, on_progress=lambda n: progress.advance(task_id, n))
 
-        with tarfile.open(path) as tar:
-            headers = []
-            for member in tar.getmembers():
-                parts = member.name.lstrip("/").split("/")
-                # usr/local/include/pythonX.Y/<rest>
-                if len(parts) > 4 and parts[:3] == ["usr", "local", "include"] and parts[3].startswith("python"):
-                    headers.append(member.replace(name="/".join(parts[4:])))
+            with tarfile.open(path) as tar:
+                headers = []
+                for member in tar.getmembers():
+                    parts = member.name.lstrip("/").split("/")
+                    # usr/local/include/pythonX.Y/<rest>
+                    if len(parts) > 4 and parts[:3] == ["usr", "local", "include"] and parts[3].startswith("python"):
+                        headers.append(member.replace(name="/".join(parts[4:])))
 
-            tar.extractall(path=dest / pkg.build_key / "include", members=headers, filter="data")
+                # Reuse the package's bar for extraction: reset to the uncompressed
+                # header size, advanced by the generator as each member lands.
+                progress.reset(task_id, total=sum(member.size for member in headers))
+
+                def member_generator() -> Iterator[tarfile.TarInfo]:
+                    for member in headers:
+                        yield member
+                        progress.update(task_id, advance=member.size)
+
+                tar.extractall(path=dest / pkg.build_key / "include", members=member_generator(), filter="data")
+    finally:
+        progress.remove_task(task_id)
 
 
 def bsd_download_python(dest: PathLike[str]) -> None:
@@ -207,15 +228,25 @@ def bsd_download_python(dest: PathLike[str]) -> None:
     dest_path = Path(dest)
     dest_path.mkdir(parents=True, exist_ok=True)
     failures: list[tuple[FreeBSDPackage, Exception]] = []
-    with ThreadPoolExecutor(max_workers=MAX_DOWNLOAD_WORKERS) as pool:
-        futures = {pool.submit(install_pkg, pkg, dest_path): pkg for pkg in all_pkgs}
+    with (
+        Progress(
+            TextColumn("[progress.description]{task.description}"),
+            BarColumn(),
+            DownloadColumn(),
+            TransferSpeedColumn(),
+        ) as progress,
+        ThreadPoolExecutor(max_workers=MAX_DOWNLOAD_WORKERS) as pool,
+    ):
+        futures = {pool.submit(install_pkg, pkg, dest_path, progress): pkg for pkg in all_pkgs}
         for future in as_completed(futures):
             pkg = futures[future]
             try:
                 future.result()
             except Exception as exc:  # noqa: BLE001 - collected and re-raised as RuntimeError after all tasks finish
                 failures.append((pkg, exc))
-                logger.error("Failed to install %s: %s", pkg.build_key, exc)
+
+    for pkg, error in failures:
+        logger.error("Failed to install %s: %s", pkg.build_key, error)
 
     if failures:
         failed = ", ".join(pkg.build_key for pkg, _ in failures)

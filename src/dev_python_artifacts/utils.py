@@ -3,6 +3,7 @@
 import json
 import logging.config
 import tomllib
+from collections.abc import Callable
 from enum import StrEnum
 from hashlib import blake2b, sha256
 from importlib.resources import files
@@ -104,12 +105,18 @@ def _retry_session() -> requests.Session:
     return session
 
 
-def stream_download_and_hash(url: str, file_path: str | PathLike[str], target_sha256: str | None = None) -> None:
+def stream_download_and_hash(
+    url: str,
+    file_path: str | PathLike[str],
+    target_sha256: str | None = None,
+    on_progress: Callable[[int], None] | None = None,
+) -> None:
     """Stream a file from a URL to disk, verifying its SHA-256 if one is given.
 
     :param url: The URL to download the file from.
     :param file_path: The path to save the downloaded file.
     :param target_sha256: The expected SHA-256 hex digest, or None to skip verification.
+    :param on_progress: Called with the size of each downloaded chunk, for progress reporting.
 
     :raises ConnectionError: If the HTTP request fails.
     :raises ValueError: If the checksum doesn't match.
@@ -133,6 +140,9 @@ def stream_download_and_hash(url: str, file_path: str | PathLike[str], target_sh
 
                     if hasher is not None:
                         hasher.update(chunk)
+
+                    if on_progress is not None:
+                        on_progress(len(chunk))
 
         if target_sha256 is not None and hasher is not None and hasher.checksum() != target_sha256.lower():
             raise ValueError(f"Hash mismatch for {url}")
