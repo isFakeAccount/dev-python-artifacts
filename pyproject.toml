@@ -3,10 +3,80 @@ name = "dev-python-artifacts"
 version = "0.1.0"
 description = "Project to download Python Windows dev libraries using Github Actions."
 readme = "README.md"
-requires-python = ">=3.13"
+requires-python = ">=3.14"
 dependencies = [
     "packaging>=26.4",
+    "pydantic>=2.14.4",
+    "requests>=2.34.2",
+    "rich>=15.0.0",
+    "typer>=0.29.5",
 ]
+
+[dependency-groups]
+dev = [
+    "docstrfmt>=2.2.1",
+    "mypy>=2.5.0",
+    "ruff>=0.17.8",
+]
+
+[project.scripts]
+dev-python-artifacts = "dev_python_artifacts.__main__:main"
+
+[build-system]
+requires = ["uv_build>=0.14.0,<0.15.0"]
+build-backend = "uv_build"
 
 [tool.ruff]
 line-length = 160
+
+[tool.docstrfmt]
+line-length = 120
+
+[tool.mypy]
+# Core strictness + extra strict checks
+extra_checks = true
+strict = true
+strict_equality_for_none = true
+warn_unreachable = true
+warn_unused_configs = true
+
+# Allow intentional Any for parsing & decorators, while catching accidental unimported Any
+disallow_any_decorated = false
+disallow_any_explicit = false
+disallow_any_expr = false
+disallow_any_generics = true
+disallow_any_unimported = true
+disallow_subclassing_any = true
+
+# Explicit function, call, import, and hygiene rules
+check_untyped_defs = true
+disallow_incomplete_defs = true
+disallow_untyped_calls = true
+disallow_untyped_decorators = true
+disallow_untyped_defs = true
+no_implicit_reexport = true
+show_error_codes = true
+strict_equality = true
+warn_redundant_casts = true
+warn_return_any = true
+warn_unused_ignores = true
+
+[tool.ruff.format]
+docstring-code-format = true
+docstring-code-line-length = 88
+
+[tool.ruff.lint]
+ignore = [
+    "COM812", # Allow missing trailing comma. (handled by ruff format)
+    "CPY001", # Allow missing copyright notice on top of each file.
+    "D202",   # Allow blank line after function docstring.
+    "D203",   # Allow class doc strings without requiring a blank line before them (conflicts with D211).
+    "D213",   # Allow multi-line docstring summaries to end on the first line (conflicts with D212).
+    "D401",   # Allow docstring summaries that are not in imperative mood.
+    "EM",     # Allow exception messages that do not follow specific formatting rules.
+    "FBT",    # Allow functions to take boolean positional arguments.
+    "S311",   # Allow use of Standard pseudo-random generators.
+    "S603",   # Allow `subprocess` calls without enforcing `shell=False` (potential security risk).
+    "T201",   # Allow usage of `print()` instead of enforcing logging.
+    "TRY003", # Allow specifying long error messages inside the exception class instead of outside.
+]

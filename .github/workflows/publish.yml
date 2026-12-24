@@ -1,17 +1,16 @@
 name: Publish Artifacts to GitHub Releases
 
 on:
-  workflow_dispatch:
+  # Called from python-dev-kit.yml (same run, same branch/ref as the caller).
+  # Not workflow_run: that trigger always uses the default branch's copy of
+  # this file, which breaks testing on feature branches.
+  workflow_call:
     inputs:
       release-notes:
         description: "Release notes"
         required: false
+        type: string
         default: "Includes the latest build artifacts."
-
-  workflow_run:
-    workflows: ["Python Development Kit"]
-    types:
-      - completed
 
 permissions:
   contents: write
@@ -23,7 +22,12 @@ jobs:
       - name: Download all build artifacts
         uses: dawidd6/action-download-artifact@v23
         with:
+          # Pin to THIS run: without run_id the action searches recent runs for
+          # one with conclusion=success, but the current run is still in_progress
+          # while publishing - it would silently grab a previous run's artifact.
+          run_id: ${{ github.run_id }}
           workflow: "python-dev-kit.yml"
+          name: "python-dev-kit"
           path: dist/
 
       - name: Generate ISO8601 tag (git-safe)
@@ -33,7 +37,7 @@ jobs:
 
       - name: Compress all directories
         run: |
-          cd dist/python-windows
+          cd dist
           for dir in */; do n=$(basename "$dir"); tar -czvf "$n.tar.gz" "$n" && rm -rf "$n"; done
 
       - name: Create or update release
@@ -41,9 +45,9 @@ jobs:
         with:
           tag_name: ${{ steps.iso.outputs.tag }}
           name: ${{ steps.iso.outputs.tag }}
-          body: ${{ github.event.inputs.release-notes }}
+          body: ${{ inputs.release-notes }}
           draft: false
           prerelease: false
-          files: dist/python-windows/*
+          files: dist/*
           overwrite_files: true
           make_latest: true

@@ -6,26 +6,17 @@ on:
 
   workflow_dispatch:
 
+# One run at a time: a new run (dispatch or the monthly cron) cancels any
+# in-progress one instead of racing it - two concurrent runs could otherwise
+# collide on the same timestamped release tag mid-publish.
+concurrency:
+  group: python-dev-kit
+  cancel-in-progress: true
+
 jobs:
   package-python-dev:
-    name: Package Python (${{ matrix.os_name }})
-    runs-on: ${{ matrix.os }}
-
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: windows-latest
-            os_name: Windows
-            artifact: python-windows
-
-          - os: macos-latest
-            os_name: macOS
-            artifact: python-macos
-
-          - os: ubuntu-latest
-            os_name: Linux
-            artifact: python-linux
+    name: Package Python
+    runs-on: ubuntu-latest
 
     steps:
       - name: Checkout repository
@@ -37,18 +28,24 @@ jobs:
       - name: Set up Python
         uses: actions/setup-python@v7
 
-      - name: Download all Python versions using uv
-        run: |
-          python -V
-          uv sync
-          uv run python .github/scripts/uv_download.py
+      - name: Install dev-python-artifacts CLI
+        run: uv sync
 
-      - name: Run packaging script
-        run: uv run python .github/scripts/package_python.py
+      - name: Download and package all Python dev-kit headers
+        run: uv run dev-python-artifacts
 
       - name: Upload SDK artifacts
         uses: actions/upload-artifact@v7
         with:
-          name: ${{ matrix.artifact }}
+          name: python-dev-kit
           path: dist/
           overwrite: true
+
+  # Reusable-workflow call: publish.yml is resolved from THIS branch/ref, so
+  # branch runs publish with branch publish logic (workflow_run would not).
+  publish:
+    name: Publish
+    needs: package-python-dev
+    permissions:
+      contents: write
+    uses: ./.github/workflows/publish.yml
