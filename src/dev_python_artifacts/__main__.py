@@ -19,7 +19,7 @@ def download() -> None:
 
     config_logging()
 
-    dest_dir = Path("dist/")
+    dest_dir = Path.cwd() / "dist"
     dest_dir.mkdir(exist_ok=True)
 
     # uv_python_download()
